@@ -1,0 +1,19 @@
+# Package intent
+
+- `Packages/` contains simple packages intended to illustrate Mini Agent packages (user guidance, 2026-11-16).
+- `Packages/Doc Translator/Plan.md` defines the first package workflow: translate pdf/xlsx/docx/pptx files from `INPUT/` to English into `OUTPUT/`, keep the status page `OUTPUT/workflow.html` updated, and report final status in `OUTPUT/workflow.log`.
+- `Packages/Shared/AGENTS.md` supplies shared workspace instructions.
+- `Packages/Shared/claude.sh` launches Claude Code in the current directory: `claude --permission-mode auto --allowedTools "Read,Edit(./**)"`. It refuses to start (prints "No Plan.md") unless `Plan.md` exists in the current directory, in every mode. With `-p` it pipes the prompt "Follow instructions in Plan.md and AGENTS.md." on stdin. It does not pass `-p` to `claude`; non-interactive mode comes from the redirected output in the app.
+    + Outside-package damage guard (user decision 2026-11-20): `Bash` is not pre-approved (sandboxed Bash is auto-allowed by `autoAllowBashIfSandboxed`), `Edit` is limited to the working directory (the sandbox does not cover the Edit tool), and `allowUnsandboxedCommands` is `false` in `Shared/.claude/settings.json` and in package overrides (e.g. `My Daily Standup/.claude/settings.json`). Deleting inside the package folder is accepted.
+    + `Shared/.claude/settings.json` is the package's project settings file (required by `release.sh`); a package's own `.claude/settings.json` replaces it in the composed package, so keep both in sync.
+    + The app saves Claude Code folder trust for the installed workspace before launch, so project `permissions.allow` is honored. See `Source/macOS/.memory/Runner trust.md`.
+- `Packages/Shared/codex.sh` launches Codex with `--sandbox workspace-write --ask-for-approval never`, and requires `Plan.md` in the current directory like `claude.sh`. `Shared/.codex/config.toml` still sets `danger-full-access`; the CLI flag overrides it only when launched through the script.
+- `Packages/release.sh {package-name} --local|--github` composes the package (Shared/ first, package folder on top so package files override; excludes `.DS_Store`, `.cc-writes/` and `.navigation`/`.knowledge`/`.memory`) and archives it as `{slug}.agent.zip` (e.g. `doc-translator.agent.zip`; slug avoids GitHub's space mangling in asset names) with the package files at the archive root (user decision 2026-11-18). Requires `.claude/settings.json`, `claude.sh`, `codex.sh`, `AGENTS.md`, and `package.toml` with `version = "{Major}.{Minor}"` (each package folder has its own, e.g. `Doc Translator/package.toml`); `version` and `update-description` are copied into the index entry and the GitHub release notes.
+    + `--local` moves the archive to `~/Documents/Mini Agent Registry/` (override: `MINI_AGENT_LOCAL_REGISTRY`) and adds or replaces the package's `[[package]]` entry in that folder's `mini-agent.toml`, keeping an existing `description` and `manual`.
+    + Every `*.sh` in the composed package is set to 755 before zipping; `ditto`/`aa` keep the mode. The App still starts the runner through `/bin/bash`, so it never depends on the bit; package scripts should call helpers as `bash helper.sh`.
+    + Optional `Manual.html` (e.g. `Doc Translator/Manual.html`) stays in the archive and is published beside it as `{slug}.html`; `--local` sets the index `manual` to it and fills an empty `description` from its `<meta name="description">`; `--github` uploads it as a second release asset.
+    + `.cc-writes/` is excluded because Claude Code creates it owned by user `agent` with mode 700, unreadable by `admin`.
+    + `--github` needs `gh` and `MINI_AGENT_GITHUB_REPO=owner/name`; uses one release per package with tag `{slug}` and replaces the asset (`--clobber`). No version tagging yet.
+- Registry-wide intent belongs in [Registry knowledge](<.knowledge/Registry.md>).
+
+These observations come from static inspection; the scripts were not executed.

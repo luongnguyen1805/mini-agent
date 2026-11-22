@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Mini Agent</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6E9CFF"/>
+      <stop offset="1" stop-color="#3F6EE6"/>
+    </linearGradient>
+  </defs>
+  <!-- macOS icon grid: 824 pt body centred on a 1024 pt canvas -->
+  <rect x="100" y="100" width="824" height="824" rx="185" ry="185" fill="url(#bg)"/>
+  <!-- Artwork shifted up to centre it optically on the body -->
+  <g transform="translate(0 -40)">
+    <g stroke="#3F6EE6" stroke-width="12" stroke-linejoin="round">
+      <!-- Package back flaps, opened upward -->
+      <polygon points="302,620 512,499 472,407 262,528" fill="#C9D8FF"/>
+      <polygon points="512,499 722,620 762,528 552,407" fill="#A9C2FF"/>
+      <!-- Package interior (open top) -->
+      <polygon points="512,499 722,620 512,741 302,620" fill="#0F1630"/>
+    </g>
+    <!-- Small agent standing above the package -->
+    <g>
+      <!-- Antenna -->
+      <line x1="512" y1="316" x2="512" y2="272" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round"/>
+      <circle cx="512" cy="258" r="22" fill="#FFFFFF"/>
+      <!-- Ears -->
+      <rect x="296" y="402" width="46" height="88" rx="20" fill="#DCE6FF"/>
+      <rect x="682" y="402" width="46" height="88" rx="20" fill="#DCE6FF"/>
+      <!-- Head -->
+      <rect x="332" y="310" width="360" height="280" rx="96" fill="#FFFFFF"/>
+      <!-- Face screen -->
+      <rect x="380" y="354" width="264" height="136" rx="58" fill="#1E2B4D"/>
+      <!-- Eyes -->
+      <rect x="445" y="391" width="42" height="62" rx="21" fill="#8FB4FF"/>
+      <rect x="537" y="391" width="42" height="62" rx="21" fill="#8FB4FF"/>
+    </g>
+    <g stroke="#3F6EE6" stroke-width="12" stroke-linejoin="round">
+      <!-- Package front faces, in front of the agent -->
+      <polygon points="302,620 512,741 512,851 302,730" fill="#DCE6FF"/>
+      <polygon points="512,741 722,620 722,730 512,851" fill="#B7CCFF"/>
+    </g>
+  </g>
+</svg>

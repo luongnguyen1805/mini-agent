@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Translate pdf, docx, xlsx and pptx files to English">
+<title>Doc Translator</title>
+<style>
+  :root {
+    --text: #1d1d1f;
+    --secondary: #6e6e73;
+    --background: #ffffff;
+    --card: #f5f5f7;
+    --border: #d2d2d7;
+    --accent: #0a66d8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --text: #f5f5f7;
+      --secondary: #a1a1a6;
+      --background: #1e1e1e;
+      --card: #2a2a2c;
+      --border: #3a3a3c;
+      --accent: #4c9bff;
+    }
+  }
+  body {
+    margin: 0;
+    padding: 0 0 24px;
+    font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+    color: var(--text);
+    background: var(--background);
+  }
+  h2 {
+    margin: 24px 0 8px;
+    font-size: 17px;
+  }
+  p, li {
+    margin: 0 0 8px;
+  }
+  ol, ul {
+    padding-left: 22px;
+  }
+  .lead {
+    font-size: 15px;
+    color: var(--secondary);
+  }
+  .card {
+    padding: 12px 16px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--card);
+  }
+  code {
+    font: 12px ui-monospace, Menlo, monospace;
+    overflow-wrap: anywhere;
+  }
+  .types span {
+    display: inline-block;
+    margin: 0 6px 6px 0;
+    padding: 2px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+</style>
+</head>
+<body>
+  <p class="lead">Doc Translator translates your documents into English, including their file names. Put files in a folder, click Run, and get the translated copies back.</p>
+
+  <h2>Supported files</h2>
+  <p class="types"><span>PDF</span><span>Word (.docx)</span><span>Excel (.xlsx)</span><span>PowerPoint (.pptx)</span></p>
+  <p>Other files in the folder are skipped.</p>
+
+  <h2>How to use</h2>
+  <ol>
+    <li>Install Doc Translator.</li>
+    <li>Put your files in <code>~/Documents/Mini Agent/Doc Translator/Input</code>. Use <strong>Show Input Folder</strong> to open it.</li>
+    <li>Click <strong>Run</strong>. The page in the app shows the progress of each file.</li>
+    <li>Translated files appear in <code>~/Documents/Mini Agent/Doc Translator/Output</code>.</li>
+  </ol>
+
+  <h2>Good to know</h2>
+  <ul>
+    <li>Your original files in Input are never changed.</li>
+    <li>If a file with the same name is already in Output, the new file is kept next to it with a number added, such as <code>Report 2.docx</code>.</li>
+    <li>Files you add while a run is in progress are translated in the next run.</li>
+    <li>If the run stops or fails, Output is not changed.</li>
+  </ul>
+
+  <h2>Requirements</h2>
+  <div class="card">
+    <p>Claude Code (<code>claude</code>) installed and signed in on this Mac.</p>
+    <p>The content of your files is sent to Claude to be translated.</p>
+  </div>
+</body>
+</html>
