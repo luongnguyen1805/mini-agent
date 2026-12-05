@@ -9,7 +9,7 @@ You’ll need macOS 14 or later, Xcode to build the app, and a working Claude Co
 From the repository root, publish the example to your local Registry, then build, install, and open Mini Agent.
 
 ```sh
-bash "$PWD/Packages/release.sh" "Doc Translator" --local
+bash "$PWD/Packages/publish.sh" "Doc Translator" --local
 bash "$PWD/Source/macOS/install.sh" --open
 ```
 
@@ -23,4 +23,12 @@ bash "$PWD/Source/macOS/install.sh" --open
 - [Packages](Packages) contains example workflows and shared launchers. The [Doc Translator plan](<Packages/Doc Translator/Plan.md>) defines what the runner does.
 - [Source/Specs](Source/Specs) defines package structure, Registry behavior, and the app interface.
 
-The app reads available packages from `~/Documents/Mini Agent Registry/mini-agent.toml`. The local release command adds Doc Translator to that index and publishes its archive alongside it.
+The app reads available packages from `~/Documents/Mini Agent Registry/mini-agent.toml`. The local publish command adds Doc Translator to that index and publishes its archive alongside it.
+
+## Publish to the hosted Registry
+
+```sh
+bash "$PWD/Packages/publish.sh" "Doc Translator" --registry
+```
+
+The script writes the package archive, optional manual, and updated index to `Registry/`. Set **Settings → Pages → Source** to **GitHub Actions**, then commit and push the Registry changes to the default branch. The workflow publishes `mini-agent.toml` at the Pages site root with absolute URLs for the hosted files.

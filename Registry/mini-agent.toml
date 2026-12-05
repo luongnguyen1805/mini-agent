@@ -1,0 +1,7 @@
+[[package]]
+name = "Doc Translator"
+description = "Translate pdf, docx, xlsx and pptx files to English"
+version = "1.14"
+update-description = "Refinement"
+release-archive = "doc-translator.agent.zip"
+manual = "doc-translator.html"

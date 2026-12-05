@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Compose an Agent Package and release it.
+# Compose and publish an Agent Package.
 #
-# Usage: release.sh {package-name} --local|--github
+# Usage: publish.sh {package-name} --local|--registry
 #
 #   {package-name}  Folder under Packages/ (e.g. "Doc Translator").
 #   --local         Move the archive (and manual) to the local Registry
 #                   (~/Documents/Mini Agent Registry/, or $MINI_AGENT_LOCAL_REGISTRY)
 #                   and add or update its entry in the Registry index mini-agent.toml.
-#   --github        Upload the archive (and manual) to a GitHub release (requires gh
-#                   and MINI_AGENT_GITHUB_REPO=owner/name).
+#   --registry      Publish the archive, optional manual, and index to the
+#                   repository's Registry/ folder.
 #
 # The package is composed from Shared/ first, then the package folder on top
 # (package files override shared ones). Repository metadata (.navigation,
@@ -27,11 +27,10 @@ set -euo pipefail
 
 PACKAGES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 SHARED_DIR="${PACKAGES_DIR}/Shared"
-LOCAL_REGISTRY_DIR="${MINI_AGENT_LOCAL_REGISTRY:-${HOME}/Documents/Mini Agent Registry}"
 INDEX_NAME="mini-agent.toml"
 
 usage() {
-    echo "Usage: $(basename "$0") {package-name} --local|--github" >&2
+    echo "Usage: $(basename "$0") {package-name} --local|--registry" >&2
     exit 1
 }
 
@@ -43,12 +42,14 @@ fail() {
 [[ $# -eq 2 ]] || usage
 
 PACKAGE_NAME="$1"
-RELEASE_MODE="$2"
-
-case "$RELEASE_MODE" in
-    --local|--github) ;;
+case "$2" in
+    --local) REGISTRY_DIR="${MINI_AGENT_LOCAL_REGISTRY:-${HOME}/Documents/Mini Agent Registry}" ;;
+    --registry) REGISTRY_DIR="${PACKAGES_DIR%/*}/Registry" ;;
     *) usage ;;
 esac
+if [[ "$REGISTRY_DIR" != /* ]]; then
+    REGISTRY_DIR="${PWD}/${REGISTRY_DIR}"
+fi
 
 if [[ -z "$PACKAGE_NAME" || "$PACKAGE_NAME" == *"/"* || "$PACKAGE_NAME" == .* || "$PACKAGE_NAME" == "Shared" ]]; then
     fail "invalid package name: '${PACKAGE_NAME}'"
@@ -59,14 +60,14 @@ PACKAGE_DIR="${PACKAGES_DIR}/${PACKAGE_NAME}"
 [[ -d "$SHARED_DIR" ]] || fail "shared folder not found: ${SHARED_DIR}"
 [[ -f "${PACKAGE_DIR}/Plan.md" ]] || fail "package has no Plan.md: ${PACKAGE_DIR}"
 
-# "Doc Translator" -> "doc-translator"; used for archive and release tag names.
+# "Doc Translator" -> "doc-translator"; used for archive and manual names.
 SLUG="$(printf '%s' "$PACKAGE_NAME" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
 [[ -n "$SLUG" ]] || fail "cannot derive a slug from '${PACKAGE_NAME}'"
 
 ARCHIVE_NAME="${SLUG}.agent.zip"
 MANUAL_NAME="${SLUG}.html"
 
-STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/mini-agent-release.XXXXXX")"
+STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/mini-agent-publish.XXXXXX")"
 trap 'rm -rf "$STAGE_DIR"' EXIT
 
 BUNDLE_DIR="${STAGE_DIR}/${PACKAGE_NAME}.agent"
@@ -99,7 +100,6 @@ MANIFEST_PATH="${BUNDLE_DIR}/package.toml"
 PACKAGE_VERSION="$(sed -n -E 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' "$MANIFEST_PATH" | head -n 1 || true)"
 [[ "$PACKAGE_VERSION" =~ ^[0-9]+\.[0-9]+$ ]] || fail "package.toml needs version = \"{Major}.{Minor}\" (found '${PACKAGE_VERSION}')"
 UPDATE_LINE="$(grep -m 1 -E '^[[:space:]]*update-description[[:space:]]*=' "$MANIFEST_PATH" || true)"
-UPDATE_TEXT="$(printf '%s' "$UPDATE_LINE" | sed -n -E 's/^[^=]*=[[:space:]]*"(.*)"[[:space:]]*(#.*)?$/\1/p')"
 echo "Version: ${PACKAGE_VERSION}"
 
 # Without --keepParent, ditto stores the folder's contents at the archive root.
@@ -120,11 +120,11 @@ toml_string() {
     printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"
 }
 
-# Add or replace this package's [[package]] entry in the local Registry index.
+# Add or replace this package's [[package]] entry in the selected Registry index.
 # An existing description is kept; an existing manual is kept unless this
-# release publishes one.
-update_local_index() {
-    local index="${LOCAL_REGISTRY_DIR}/${INDEX_NAME}"
+# publish includes one.
+update_registry_index() {
+    local index="${REGISTRY_DIR}/${INDEX_NAME}"
     local kept="${STAGE_DIR}/index.kept"
     local previous="${STAGE_DIR}/index.previous"
     local name_line description_line manual_line
@@ -192,44 +192,11 @@ update_local_index() {
     echo "Updated Registry index: ${index}"
 }
 
-release_local() {
-    mkdir -p "$LOCAL_REGISTRY_DIR"
-    mv -f "$ARCHIVE_PATH" "${LOCAL_REGISTRY_DIR}/${ARCHIVE_NAME}"
-    echo "Released locally: ${LOCAL_REGISTRY_DIR}/${ARCHIVE_NAME}"
-    if [[ "$HAS_MANUAL" == true ]]; then
-        mv -f "$MANUAL_PATH" "${LOCAL_REGISTRY_DIR}/${MANUAL_NAME}"
-        echo "Released manual: ${LOCAL_REGISTRY_DIR}/${MANUAL_NAME}"
-    fi
-    update_local_index
-}
-
-release_github() {
-    command -v gh >/dev/null 2>&1 || fail "gh (GitHub CLI) is not installed"
-    local repo="${MINI_AGENT_GITHUB_REPO:-}"
-    [[ -n "$repo" ]] || fail "set MINI_AGENT_GITHUB_REPO=owner/name"
-
-    local tag="$SLUG"
-    local notes="Mini Agent package: ${PACKAGE_NAME}
-Version: ${PACKAGE_VERSION}"
-    if [[ -n "$UPDATE_TEXT" ]]; then
-        notes="${notes}
-
-${UPDATE_TEXT}"
-    fi
-    if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
-        gh release edit "$tag" --repo "$repo" --notes "$notes"
-    else
-        gh release create "$tag" --repo "$repo" --title "$PACKAGE_NAME" --notes "$notes"
-    fi
-    gh release upload "$tag" "$ARCHIVE_PATH" --repo "$repo" --clobber
-    echo "Released to GitHub: https://github.com/${repo}/releases/download/${tag}/${ARCHIVE_NAME}"
-    if [[ "$HAS_MANUAL" == true ]]; then
-        gh release upload "$tag" "$MANUAL_PATH" --repo "$repo" --clobber
-        echo "Released manual: https://github.com/${repo}/releases/download/${tag}/${MANUAL_NAME}"
-    fi
-}
-
-case "$RELEASE_MODE" in
-    --local) release_local ;;
-    --github) release_github ;;
-esac
+mkdir -p "$REGISTRY_DIR"
+mv -f "$ARCHIVE_PATH" "${REGISTRY_DIR}/${ARCHIVE_NAME}"
+echo "Published archive: ${REGISTRY_DIR}/${ARCHIVE_NAME}"
+if [[ "$HAS_MANUAL" == true ]]; then
+    mv -f "$MANUAL_PATH" "${REGISTRY_DIR}/${MANUAL_NAME}"
+    echo "Published manual: ${REGISTRY_DIR}/${MANUAL_NAME}"
+fi
+update_registry_index

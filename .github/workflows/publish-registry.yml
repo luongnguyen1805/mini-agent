@@ -1,0 +1,66 @@
+name: Publish Registry to GitHub Pages
+
+on:
+  push:
+    paths:
+      - 'Registry/**'
+      - '.github/workflows/publish-registry.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/configure-pages@v5
+        id: pages
+      - name: Set hosted asset URLs
+        env:
+          PAGES_BASE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import tomllib
+          from urllib.parse import quote, urlsplit
+
+          base_url = os.environ["PAGES_BASE_URL"].rstrip("/")
+          if urlsplit(base_url).scheme not in {"http", "https"}:
+              raise SystemExit("GitHub Pages did not provide a site URL")
+
+          index = Path(os.environ["GITHUB_WORKSPACE"]) / "Registry" / "mini-agent.toml"
+          asset_field = re.compile(r"^\s*(release-archive|manual)\s*=")
+          lines = index.read_text(encoding="utf-8").splitlines(keepends=True)
+          for number, line in enumerate(lines):
+              match = asset_field.match(line)
+              if match is None:
+                  continue
+              field = match[1]
+              location = tomllib.loads(line)[field]
+              if not urlsplit(location).scheme:
+                  url = f"{base_url}/{quote(location)}"
+                  lines[number] = f"{field} = {json.dumps(url)}\n"
+          index.write_text("".join(lines), encoding="utf-8")
+          PY
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: ${{ github.workspace }}/Registry
+      - uses: actions/deploy-pages@v4
+        id: deployment
