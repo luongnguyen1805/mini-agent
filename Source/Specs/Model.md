@@ -15,8 +15,8 @@ Platform-independent concept of how Mini Agent runs an Agent Package. Each platf
 
 - Registry
     + Source of available packages
-        + Local: a folder (first, for experiments)
-        + Remote: e.g. a GitHub repository (later)
+        + Local: a folder
+        + Remote: an HTTP or HTTPS index, such as one hosted on GitHub Pages
     + Index: see Registry Index
 - Package
     + Folder "{package}.agent": workspace with ready-to-run workflows

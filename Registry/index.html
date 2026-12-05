@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mini Agent Registry</title>
+  <style>
+    body { margin: 0; color: #000; background: #fff; font: 1rem/1.6 system-ui, sans-serif; }
+    main { max-width: 44rem; margin: 0 auto; padding: clamp(2rem, 8vw, 6rem) 1.5rem; }
+    h1 { margin: 0; font-size: clamp(2.5rem, 7vw, 4rem); line-height: 1.05; letter-spacing: -.05em; }
+    h2 { margin: 3rem 0 .75rem; font-size: 1.25rem; }
+    ul { margin: 0; padding: 0; list-style: none; border-top: 1px solid; }
+    li { padding: 1.25rem 0; border-bottom: 1px solid; }
+    h3 { margin: 0; font-size: 1.125rem; }
+    li p { margin: .35rem 0 0; }
+    .package-heading, .package-links { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
+    .package-heading { justify-content: space-between; align-items: baseline; }
+    a { color: inherit; text-underline-offset: .2em; }
+    a:hover, a:focus-visible { color: #fff; background: #000; }
+    a:focus-visible { outline: 2px solid #000; outline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Mini Agent Registry</h1>
+    <p>The default Registry for Mini Agent. Browse packages you can install from the app’s Stores tab.</p>
+    <p><a href="mini-agent.toml">Registry index (TOML)</a></p>
+
+    <h2>Available packages</h2>
+    <ul role="list">
+      <li>
+        <div class="package-heading">
+          <h3>Doc Translator</h3>
+          <span>Version 1.14</span>
+        </div>
+        <p>Translates PDF, DOCX, XLSX, and PPTX files into English.</p>
+        <p class="package-links">
+          <a href="doc-translator.html">Read the manual</a>
+          <a href="doc-translator.agent.zip">Download ZIP</a>
+        </p>
+      </li>
+    </ul>
+  </main>
+</body>
+</html>

@@ -39,6 +39,9 @@
 
 - Local Registry location: "~/Documents/Mini Agent Registry"
 
+- Default hosted Registry index: "https://luongnguyen1805.github.io/mini-agent/mini-agent.toml"
+- Stores shows each Registry in its own section. Each Registry can load independently.
+
 - App Sandbox off: App runs preinstalled platform agents (claude, codex)
 
 - Runs as the signed-in user: install, remove and run use that user's App DATA and user folders

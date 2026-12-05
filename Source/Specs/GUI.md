@@ -29,9 +29,11 @@ Platform-independent concept of the Mini Agent GUI. Each platform implements it 
     + Row: icon, name
     + Empty: hint to get packages from Stores
 - Stores: Registry packages
+    + Sections: Local, luongnguyen1805.github.io/mini-agent
     + Row: icon, name
-    + Registry unreadable: placeholder with the reason
-    + Empty Registry: hint where packages are released
+    + A package listed in both sections has a selectable row in each. The selected row determines the manual, version, and archive.
+    + Registry unreadable: reason in that Registry's section
+    + Empty Registry: message in that Registry's section
 - No search match: "No Results" placeholder
 
 # Selection

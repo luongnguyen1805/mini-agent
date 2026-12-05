@@ -54,8 +54,8 @@ private struct PackageDetailColumn: View {
                 )
             }
         case .stores:
-            if let package = model.selectedStorePackage {
-                PackageDetailView(package: package)
+            if let listing = model.selectedStoreListing {
+                PackageDetailView(package: listing.package, listing: listing)
             } else {
                 ContentUnavailableView(
                     "No Package Selected",

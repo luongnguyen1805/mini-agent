@@ -7,34 +7,47 @@ struct SidebarView: View {
     var body: some View {
         @Bindable var model = model
 
-        let isAgents = model.selectedTab == .agents
-        let packages = model.filtered(isAgents ? model.installedPackages : model.catalog)
-        let selection = isAgents ? $model.selectedAgentID : $model.selectedStoreID
-
-        List(packages, selection: selection) { package in
-            SidebarRow(package: package)
-        }
-        .overlay {
-            if isAgents && model.installedPackages.isEmpty {
-                ContentUnavailableView(
-                    "No Agents",
-                    systemImage: "cpu",
-                    description: Text("Packages you install from Stores appear here.")
-                )
-            } else if !isAgents, let registryError = model.registryError {
-                ContentUnavailableView(
-                    "Registry Unavailable",
-                    systemImage: "exclamationmark.triangle",
-                    description: Text(registryError)
-                )
-            } else if !isAgents && model.catalog.isEmpty {
-                ContentUnavailableView(
-                    "No Packages",
-                    systemImage: "shippingbox",
-                    description: Text("Release packages to \(model.registryPath).")
-                )
-            } else if packages.isEmpty {
-                ContentUnavailableView.search(text: model.searchText)
+        Group {
+            switch model.selectedTab {
+            case .agents:
+                let packages = model.filtered(model.installedPackages)
+                List(packages, selection: $model.selectedAgentID) { package in
+                    SidebarRow(package: package)
+                }
+                .overlay {
+                    if model.installedPackages.isEmpty {
+                        ContentUnavailableView(
+                            "No Agents",
+                            systemImage: "cpu",
+                            description: Text("Packages you install from Stores appear here.")
+                        )
+                    } else if packages.isEmpty {
+                        ContentUnavailableView.search(text: model.searchText)
+                    }
+                }
+            case .stores:
+                List(selection: $model.selectedStoreID) {
+                    ForEach(RegistrySource.allCases, id: \.self) { source in
+                        let listings = model.catalog.filter { $0.source == source }
+                        let matches = listings.filter { model.matchesSearch($0.package) }
+                        Section {
+                            ForEach(matches) { listing in
+                                SidebarRow(package: listing.package)
+                                    .tag(listing.id)
+                            }
+                            if let error = model.registryErrors[source] {
+                                Text(error).foregroundStyle(.secondary)
+                            } else if listings.isEmpty {
+                                Text(source == .local ? "Release packages to \(model.registryPath)." : "No packages.")
+                                    .foregroundStyle(.secondary)
+                            } else if matches.isEmpty {
+                                Text("No matching packages.").foregroundStyle(.secondary)
+                            }
+                        } header: {
+                            Text(source.title)
+                        }
+                    }
+                }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {

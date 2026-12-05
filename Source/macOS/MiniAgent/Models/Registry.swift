@@ -1,5 +1,30 @@
 import Foundation
 
+enum RegistrySource: CaseIterable, Hashable {
+    case local
+    case hosted
+
+    var title: String {
+        switch self {
+        case .local: "Local"
+        case .hosted: "luongnguyen1805.github.io/mini-agent"
+        }
+    }
+}
+
+struct StoreListing: Identifiable, Hashable {
+    struct ID: Hashable {
+        let source: RegistrySource
+        let name: String
+    }
+
+    let source: RegistrySource
+    let entry: RegistryEntry
+    let package: AgentPackage
+
+    var id: ID { ID(source: source, name: entry.name) }
+}
+
 /// One `[[package]]` entry of the Registry Index "mini-agent.toml".
 struct RegistryEntry: Hashable {
     /// Package name: the installed folder name without ".agent".
@@ -46,6 +71,47 @@ struct LocalRegistry {
         let base = root.standardizedFileURL.path
         let url = root.appending(path: location).standardizedFileURL
         guard url.path.hasPrefix(base.hasSuffix("/") ? base : base + "/") else { return nil }
+        return url
+    }
+}
+
+struct RemoteRegistry {
+    static let standard = RemoteRegistry(
+        index: URL(string: "https://luongnguyen1805.github.io/mini-agent/mini-agent.toml")!
+    )
+
+    let index: URL
+
+    func load() async throws -> [RegistryEntry] {
+        let request = URLRequest(url: index, timeoutInterval: 5)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        return try RegistryIndex.parse(text).map { entry in
+            guard let archive = Self.webURL(entry.releaseArchive) else {
+                throw URLError(.badURL)
+            }
+            return RegistryEntry(
+                name: entry.name,
+                description: entry.description,
+                version: entry.version,
+                updateDescription: entry.updateDescription,
+                releaseArchive: archive.absoluteString,
+                manual: entry.manual.flatMap(Self.webURL)?.absoluteString
+            )
+        }
+    }
+
+    private static func webURL(_ location: String) -> URL? {
+        guard let url = URL(string: location),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              let host = url.host, !host.isEmpty
+        else { return nil }
         return url
     }
 }

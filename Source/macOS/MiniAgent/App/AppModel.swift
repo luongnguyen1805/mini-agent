@@ -3,7 +3,7 @@ import Foundation
 import Observation
 
 /// UI state for the app: Registry catalog, installed packages, selection and run status.
-/// Catalog comes from the local Registry index; installed packages from App DATA Packages/.
+/// The catalog combines local and hosted Registries. Installed packages come from App DATA Packages/.
 /// Runs execute the package runner (`FolderRun`, `RunnerProcess`).
 /// Text Editor Interface drafts are kept per package while the app runs.
 @MainActor
@@ -11,22 +11,22 @@ import Observation
 final class AppModel {
     var selectedTab: SidebarTab = .agents
     var selectedAgentID: AgentPackage.ID?
-    var selectedStoreID: AgentPackage.ID?
+    var selectedStoreID: StoreListing.ID?
     var searchText = ""
     /// Message of the last failed install or remove, shown as an alert.
     var errorMessage: String?
 
     /// Packages listed by the Registry Index.
-    private(set) var catalog: [AgentPackage] = []
+    private(set) var catalog: [StoreListing] = []
     /// Packages installed in App DATA.
     private(set) var installedPackages: [AgentPackage] = []
-    /// Why the Registry could not be read; nil when it loaded.
-    private(set) var registryError: String?
+    private(set) var registryErrors: [RegistrySource: String] = [:]
     private(set) var installingIDs: Set<AgentPackage.ID> = []
     /// Text Editor Interface text per package; kept after Run for Run Again.
     var drafts: [AgentPackage.ID: String] = [:]
 
     private let registry: LocalRegistry
+    private let remoteRegistry: RemoteRegistry
     private let store: PackageStore
     private var isReloading = false
     private var entries: [RegistryEntry] = []
@@ -38,8 +38,9 @@ final class AppModel {
     /// Availability by runner. A missing entry means the check has yet to complete.
     private(set) var runnerAvailability: [PackageRunner: Bool] = [:]
 
-    init(registry: LocalRegistry = .standard, store: PackageStore = .standard) {
+    init(registry: LocalRegistry = .standard, remoteRegistry: RemoteRegistry = .standard, store: PackageStore = .standard) {
         self.registry = registry
+        self.remoteRegistry = remoteRegistry
         self.store = store
     }
 
@@ -49,7 +50,7 @@ final class AppModel {
         installedPackages.first { $0.id == selectedAgentID }
     }
 
-    var selectedStorePackage: AgentPackage? {
+    var selectedStoreListing: StoreListing? {
         catalog.first { $0.id == selectedStoreID }
     }
 
@@ -63,33 +64,53 @@ final class AppModel {
 
     // MARK: Registry and installed packages
 
-    /// Reads the Registry Index and the installed package folders again.
+    /// Reads both Registry indexes and the installed package folders again.
     func reload() async {
         guard !isReloading else { return }
         isReloading = true
         defer { isReloading = false }
 
-        let indexError: String?
+        async let hosted = remoteRegistry.load()
+        let localEntries: [RegistryEntry]
+        let localError: String?
         do {
-            entries = try await Task.detached(priority: .userInitiated) { [registry] in
+            localEntries = try await Task.detached(priority: .userInitiated) { [registry] in
                 try registry.load()
             }.value
-            indexError = nil
+            localError = nil
         } catch {
-            entries = []
-            indexError = error.localizedDescription
+            localEntries = []
+            localError = error.localizedDescription
         }
-        if registryError != indexError { registryError = indexError }
-        let packages = entries.map { entry in
-            AgentPackage(
-                name: entry.name,
-                summary: entry.description,
-                version: entry.version,
-                updateDescription: entry.updateDescription,
-                manual: entry.manual.flatMap(registry.resolve).map(WebContent.url)
-            )
+        let remoteEntries: [RegistryEntry]
+        let remoteError: String?
+        do {
+            remoteEntries = try await hosted
+            remoteError = nil
+        } catch {
+            remoteEntries = []
+            remoteError = error.localizedDescription
         }
-        if catalog != packages { catalog = packages }
+        var merged = localEntries
+        let localPositions = Dictionary(uniqueKeysWithValues: localEntries.enumerated().map { ($0.element.name, $0.offset) })
+        for entry in remoteEntries {
+            if let position = localPositions[entry.name] {
+                if entry.version > merged[position].version {
+                    merged[position] = entry
+                }
+            } else {
+                merged.append(entry)
+            }
+        }
+        entries = merged
+        registryErrors[.local] = localError
+        registryErrors[.hosted] = remoteError
+        let listings = localEntries.map { listing(for: $0, source: .local) }
+            + remoteEntries.map { listing(for: $0, source: .hosted) }
+        if catalog != listings { catalog = listings }
+        if let selectedStoreID, !listings.contains(where: { $0.id == selectedStoreID }) {
+            self.selectedStoreID = nil
+        }
         reloadInstalled()
         if selectedAgentID == nil {
             selectedAgentID = installedPackages.first?.id
@@ -99,6 +120,20 @@ final class AppModel {
         let (claudeAvailable, codexAvailable) = await (claude, codex)
         let availability: [PackageRunner: Bool] = [.claude: claudeAvailable, .codex: codexAvailable]
         if runnerAvailability != availability { runnerAvailability = availability }
+    }
+
+    private func listing(for entry: RegistryEntry, source: RegistrySource) -> StoreListing {
+        StoreListing(
+            source: source,
+            entry: entry,
+            package: AgentPackage(
+                name: entry.name,
+                summary: entry.description,
+                version: entry.version,
+                updateDescription: entry.updateDescription,
+                manual: entry.manual.flatMap(registry.resolve).map(WebContent.url)
+            )
+        )
     }
 
     private func reloadInstalled() {
@@ -121,11 +156,10 @@ final class AppModel {
         if installedPackages != packages { installedPackages = packages }
     }
 
-    func install(_ package: AgentPackage) async {
+    func install(_ listing: StoreListing) async {
+        let package = listing.package
         guard !isInstalling(package) else { return }
-        guard let entry = entries.first(where: { $0.name == package.name }),
-              let archive = registry.resolve(entry.releaseArchive)
-        else {
+        guard let archive = registry.resolve(listing.entry.releaseArchive) else {
             errorMessage = "\(package.name) has no valid release-archive in \(LocalRegistry.indexName)."
             return
         }
@@ -141,24 +175,24 @@ final class AppModel {
 
     /// Registry entry that updates an installed package: its version is newer than the installed one,
     /// or the installed version is unknown. nil when no update is available.
-    func availableUpdate(for package: AgentPackage) -> RegistryEntry? {
-        guard let installed = installedPackages.first(where: { $0.id == package.id }),
-              let entry = entries.first(where: { $0.name == package.name })
-        else {
+    func availableUpdate(for listing: StoreListing) -> RegistryEntry? {
+        guard let installed = installedPackages.first(where: { $0.id == listing.package.id }) else {
             return nil
         }
+        let entry = listing.entry
         if let version = installed.version, entry.version <= version { return nil }
         return entry
     }
 
     /// Reinstalls a package from its Registry archive; not during an active run.
-    func update(_ package: AgentPackage) async {
-        guard availableUpdate(for: package) != nil else { return }
+    func update(_ listing: StoreListing) async {
+        let package = listing.package
+        guard availableUpdate(for: listing) != nil else { return }
         guard state(of: package) != .running, processes[package.id] == nil else {
             errorMessage = "Stop \(package.name) before updating it."
             return
         }
-        await install(package)
+        await install(listing)
     }
 
     func uninstall(_ package: AgentPackage) {
@@ -188,12 +222,13 @@ final class AppModel {
     }
 
     func filtered(_ packages: [AgentPackage]) -> [AgentPackage] {
+        packages.filter(matchesSearch)
+    }
+
+    func matchesSearch(_ package: AgentPackage) -> Bool {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return packages }
-        return packages.filter {
-            $0.name.localizedCaseInsensitiveContains(query)
-                || $0.summary.localizedCaseInsensitiveContains(query)
-        }
+        return query.isEmpty || package.name.localizedCaseInsensitiveContains(query)
+            || package.summary.localizedCaseInsensitiveContains(query)
     }
 
     // MARK: Run status

@@ -5,6 +5,7 @@ import SwiftUI
 struct PackageDetailView: View {
     @Environment(AppModel.self) private var model
     let package: AgentPackage
+    var listing: StoreListing? = nil
 
     var body: some View {
         let installed = model.isInstalled(package)
@@ -50,7 +51,7 @@ struct PackageDetailView: View {
     @MainActor
     private func updateNote(installed: Bool) -> (title: String, text: String?)? {
         guard let version = package.version else { return nil }
-        let hasUpdate = installed && model.availableUpdate(for: package) != nil
+        let hasUpdate = installed && listing.flatMap { model.availableUpdate(for: $0) } != nil
         guard package.updateDescription != nil || hasUpdate else { return nil }
         return ("Version \(version)", package.updateDescription)
     }
@@ -64,9 +65,9 @@ struct PackageDetailView: View {
                 .frame(minWidth: 40, minHeight: 40)
         } else {
             HStack(spacing: 12) {
-                if installed, model.selectedTab == .stores, model.availableUpdate(for: package) != nil {
+                if installed, let listing, model.availableUpdate(for: listing) != nil {
                     Button("Update") {
-                        Task { await model.update(package) }
+                        Task { await model.update(listing) }
                     }
                     .buttonStyle(.standard)
                     .disabled(model.state(of: package) == .running)
@@ -79,9 +80,9 @@ struct PackageDetailView: View {
     @MainActor
     @ViewBuilder
     private func primaryAction(installed: Bool) -> some View {
-        if !installed {
+        if !installed, let listing {
             Button("Install") {
-                Task { await model.install(package) }
+                Task { await model.install(listing) }
             }
             .buttonStyle(.standard)
         } else if model.selectedTab == .stores {
