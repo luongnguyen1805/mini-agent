@@ -13,16 +13,15 @@
 # The package is composed from Shared/ first, then the package folder on top
 # (package files override shared ones). Repository metadata (.navigation,
 # .knowledge, .memory), Claude Code's .cc-writes and .DS_Store are excluded.
-# The result is archived as "{slug}.agent.zip" with the package files at the
+# The result is archived as "{id}.agent.zip" with the package files at the
 # archive root (.claude/, claude.sh, codex.sh, AGENTS.md, Plan.md, ...).
 #
-# The package's package.toml gives `version` ("{Major}.{Minor}", required) and
-# `update-description` (optional); both are copied into the Registry index entry.
+# package.toml supplies name, id, description, version and optional update-description.
+# Local development builds use the manifest ID with ".local" appended.
 #
 # An optional Manual.html in the composed package stays in the archive and is
-# also published beside it as "{slug}.html", the Registry index `manual`, so the
-# App can show it before install. Its <meta name="description"> fills the index
-# description when the entry has none yet.
+# also published beside it as "{id}.html", the Registry index `manual`, so the
+# App can show it before install.
 set -euo pipefail
 
 PACKAGES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -60,17 +59,32 @@ PACKAGE_DIR="${PACKAGES_DIR}/${PACKAGE_NAME}"
 [[ -d "$SHARED_DIR" ]] || fail "shared folder not found: ${SHARED_DIR}"
 [[ -f "${PACKAGE_DIR}/Plan.md" ]] || fail "package has no Plan.md: ${PACKAGE_DIR}"
 
-# "Doc Translator" -> "doc-translator"; used for archive and manual names.
-SLUG="$(printf '%s' "$PACKAGE_NAME" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
-[[ -n "$SLUG" ]] || fail "cannot derive a slug from '${PACKAGE_NAME}'"
+# Template manifests use top-level, double-quoted TOML strings.
+MANIFEST_SOURCE="${PACKAGE_DIR}/package.toml"
+[[ -f "$MANIFEST_SOURCE" ]] || fail "package is missing package.toml"
+manifest_line() {
+    awk -v key="$1" '
+        /^[[:space:]]*\[/ { exit }
+        $0 ~ "^[[:space:]]*" key "[[:space:]]*=" { sub(/^[[:space:]]+/, ""); print; exit }
+    ' "$MANIFEST_SOURCE"
+}
 
-ARCHIVE_NAME="${SLUG}.agent.zip"
-MANUAL_NAME="${SLUG}.html"
+ID_LINE="$(manifest_line id)"
+ID_PATTERN='^[[:space:]]*id[[:space:]]*=[[:space:]]*"([a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+)"[[:space:]]*(#.*)?$'
+[[ "$ID_LINE" =~ $ID_PATTERN ]] || fail "package.toml needs a reverse-DNS id"
+PACKAGE_ID="${BASH_REMATCH[1]}"
+[[ "$PACKAGE_ID" != *.local ]] || fail "the .local ID suffix is reserved for local builds"
+if [[ "$2" == --local ]]; then
+    PACKAGE_ID="${PACKAGE_ID}.local"
+fi
+
+ARCHIVE_NAME="${PACKAGE_ID}.agent.zip"
+MANUAL_NAME="${PACKAGE_ID}.html"
 
 STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/mini-agent-publish.XXXXXX")"
 trap 'rm -rf "$STAGE_DIR"' EXIT
 
-BUNDLE_DIR="${STAGE_DIR}/${PACKAGE_NAME}.agent"
+BUNDLE_DIR="${STAGE_DIR}/${PACKAGE_ID}.agent"
 ARCHIVE_PATH="${STAGE_DIR}/${ARCHIVE_NAME}"
 MANUAL_PATH="${STAGE_DIR}/${MANUAL_NAME}"
 
@@ -94,24 +108,32 @@ find "$BUNDLE_DIR" -type f -name '*.sh' -exec chmod 755 {} +
 [[ -f "${BUNDLE_DIR}/AGENTS.md" ]] || fail "composed package is missing AGENTS.md"
 [[ -f "${BUNDLE_DIR}/.claude/settings.json" ]] || fail "composed package is missing .claude/settings.json"
 
-# Version and update description from package.toml (top-level `key = "value"` lines).
-MANIFEST_PATH="${BUNDLE_DIR}/package.toml"
-[[ -f "$MANIFEST_PATH" ]] || fail "composed package is missing package.toml"
-PACKAGE_VERSION="$(sed -n -E 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' "$MANIFEST_PATH" | head -n 1 || true)"
-[[ "$PACKAGE_VERSION" =~ ^[0-9]+\.[0-9]+$ ]] || fail "package.toml needs version = \"{Major}.{Minor}\" (found '${PACKAGE_VERSION}')"
-UPDATE_LINE="$(grep -m 1 -E '^[[:space:]]*update-description[[:space:]]*=' "$MANIFEST_PATH" || true)"
-echo "Version: ${PACKAGE_VERSION}"
+NAME_LINE="$(manifest_line name)"
+DESCRIPTION_LINE="$(manifest_line description)"
+VERSION_LINE="$(manifest_line version)"
+UPDATE_LINE="$(manifest_line update-description)"
+STRING_PATTERN='^[^=]+=[[:space:]]*"([^"\\]|\\.)*"[[:space:]]*(#.*)?$'
+VERSION_PATTERN='^version[[:space:]]*=[[:space:]]*"[0-9]+\.[0-9]+"[[:space:]]*(#.*)?$'
+[[ "$NAME_LINE" =~ $STRING_PATTERN ]] || fail "package.toml needs a name string"
+[[ "$DESCRIPTION_LINE" =~ $STRING_PATTERN ]] || fail "package.toml needs a description string"
+[[ "$VERSION_LINE" =~ $VERSION_PATTERN ]] || fail "package.toml needs version = \"{Major}.{Minor}\""
+[[ -z "$UPDATE_LINE" || "$UPDATE_LINE" =~ $STRING_PATTERN ]] || fail "package.toml update-description must be a string"
+
+# Replace the top-level ID in the packaged copy. Keep the source manifest intact.
+awk -v id="$PACKAGE_ID" '
+    /^[[:space:]]*\[/ { in_table = 1 }
+    !in_table && /^[[:space:]]*id[[:space:]]*=/ { print "id = \"" id "\""; next }
+    { print }
+' "$MANIFEST_SOURCE" > "${BUNDLE_DIR}/package.toml"
 
 # Without --keepParent, ditto stores the folder's contents at the archive root.
 ditto -c -k --norsrc --noextattr --noacl --noqtn "$BUNDLE_DIR" "$ARCHIVE_PATH"
 echo "Composed ${PACKAGE_NAME} -> ${ARCHIVE_NAME}"
 
 HAS_MANUAL=false
-MANUAL_DESCRIPTION=""
 if [[ -f "${BUNDLE_DIR}/Manual.html" ]]; then
     HAS_MANUAL=true
     cp "${BUNDLE_DIR}/Manual.html" "$MANUAL_PATH"
-    MANUAL_DESCRIPTION="$(sed -n 's/.*<meta name="description" content="\([^"]*\)".*/\1/p' "$MANUAL_PATH" | head -n 1 || true)"
     echo "Manual: Manual.html -> ${MANUAL_NAME}"
 fi
 
@@ -121,52 +143,44 @@ toml_string() {
 }
 
 # Add or replace this package's [[package]] entry in the selected Registry index.
-# An existing description is kept; an existing manual is kept unless this
-# publish includes one.
+# Replace matching IDs and upgrade a same-name legacy entry with no ID.
 update_registry_index() {
     local index="${REGISTRY_DIR}/${INDEX_NAME}"
     local kept="${STAGE_DIR}/index.kept"
-    local previous="${STAGE_DIR}/index.previous"
-    local name_line description_line manual_line
-
-    name_line="name = $(toml_string "$PACKAGE_NAME")"
+    local legacy_name="name = $(toml_string "$PACKAGE_NAME")"
     : > "$kept"
-    : > "$previous"
 
     if [[ -f "$index" ]]; then
         # Split the index into the entry for this package and everything else.
-        awk -v target="$name_line" -v kept="$kept" -v previous="$previous" '
+        awk -v target="$PACKAGE_ID" -v legacy_name="$legacy_name" '
             function flush() {
-                if (block != "") printf "%s", block > (hit ? previous : kept)
+                if (block != "" && package_id != target && !(package_id == "" && legacy_match)) {
+                    printf "%s", block
+                }
                 block = ""
-                hit = 0
+                package_id = ""
+                legacy_match = 0
             }
-            /^[[:space:]]*\[\[package\]\][[:space:]]*$/ { flush(); in_entry = 1; block = $0 "\n"; next }
+            /^[[:space:]]*\[\[package\]\][[:space:]]*(#.*)?$/ { flush(); in_entry = 1; block = $0 "\n"; next }
             /^[[:space:]]*\[/ { flush(); in_entry = 0 }
             {
                 if (in_entry) {
                     block = block $0 "\n"
                     line = $0
                     gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
-                    if (line == target) hit = 1
+                    if (line == legacy_name) legacy_match = 1
+                    if (line ~ /^id[[:space:]]*=/) {
+                        sub(/^id[[:space:]]*=[[:space:]]*/, "", line)
+                        quote = substr(line, 1, 1)
+                        line = substr(line, 2)
+                        package_id = substr(line, 1, index(line, quote) - 1)
+                    }
                 } else {
-                    print > kept
+                    print
                 }
             }
             END { flush() }
-        ' "$index"
-    fi
-
-    description_line="$(grep -m 1 -E '^[[:space:]]*description[[:space:]]*=' "$previous" || true)"
-    manual_line="$(grep -m 1 -E '^[[:space:]]*manual[[:space:]]*=' "$previous" || true)"
-    if [[ -z "$description_line" || "$description_line" =~ ^[[:space:]]*description[[:space:]]*=[[:space:]]*\"\"[[:space:]]*$ ]]; then
-        description_line="description = $(toml_string "$MANUAL_DESCRIPTION")"
-        if [[ -z "$MANUAL_DESCRIPTION" ]]; then
-            echo "Note: set the description of '${PACKAGE_NAME}' in ${index}"
-        fi
-    fi
-    if [[ "$HAS_MANUAL" == true ]]; then
-        manual_line="manual = $(toml_string "$MANUAL_NAME")"
+        ' "$index" > "$kept"
     fi
 
     {
@@ -176,15 +190,16 @@ update_registry_index() {
             echo
         fi
         echo "[[package]]"
-        echo "$name_line"
-        echo "${description_line#"${description_line%%[![:space:]]*}"}"
-        echo "version = $(toml_string "$PACKAGE_VERSION")"
+        echo "$NAME_LINE"
+        echo "id = $(toml_string "$PACKAGE_ID")"
+        echo "$DESCRIPTION_LINE"
+        echo "$VERSION_LINE"
         if [[ -n "$UPDATE_LINE" ]]; then
             echo "${UPDATE_LINE#"${UPDATE_LINE%%[![:space:]]*}"}"
         fi
         echo "release-archive = $(toml_string "$ARCHIVE_NAME")"
-        if [[ -n "$manual_line" ]]; then
-            echo "${manual_line#"${manual_line%%[![:space:]]*}"}"
+        if [[ "$HAS_MANUAL" == true ]]; then
+            echo "manual = $(toml_string "$MANUAL_NAME")"
         fi
     } > "${STAGE_DIR}/${INDEX_NAME}"
 

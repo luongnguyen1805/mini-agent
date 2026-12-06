@@ -29,7 +29,6 @@ final class AppModel {
     private let remoteRegistry: RemoteRegistry
     private let store: PackageStore
     private var isReloading = false
-    private var entries: [RegistryEntry] = []
     private var runs: [AgentPackage.ID: WorkflowRun] = [:]
     private var processes: [AgentPackage.ID: RunnerProcess] = [:]
     /// Token of each package's current run. A stopped run loses its token and stops updating state.
@@ -91,18 +90,6 @@ final class AppModel {
             remoteEntries = []
             remoteError = error.localizedDescription
         }
-        var merged = localEntries
-        let localPositions = Dictionary(uniqueKeysWithValues: localEntries.enumerated().map { ($0.element.name, $0.offset) })
-        for entry in remoteEntries {
-            if let position = localPositions[entry.name] {
-                if entry.version > merged[position].version {
-                    merged[position] = entry
-                }
-            } else {
-                merged.append(entry)
-            }
-        }
-        entries = merged
         registryErrors[.local] = localError
         registryErrors[.hosted] = remoteError
         let listings = localEntries.map { listing(for: $0, source: .local) }
@@ -127,6 +114,7 @@ final class AppModel {
             source: source,
             entry: entry,
             package: AgentPackage(
+                id: entry.id,
                 name: entry.name,
                 summary: entry.description,
                 version: entry.version,
@@ -137,28 +125,34 @@ final class AppModel {
     }
 
     private func reloadInstalled() {
-        let packages = store.installedNames().map { name in
-            let entry = entries.first { $0.name == name }
-            let workspace = store.workspace(of: name)
+        let packages = store.installedKeys().map { key in
+            let workspace = store.workspace(of: key)
             let manualFile = workspace.appending(path: "Manual.html", directoryHint: .notDirectory)
             let hasManual = FileManager.default.fileExists(atPath: manualFile.path)
             let manifest = PackageManifest(packageFolder: workspace)
+            let id = manifest?.id == key ? key : "legacy:\(key)"
+            let listing = catalog.filter { $0.package.id == id }.max { $0.entry.version < $1.entry.version }
             var package = AgentPackage(
-                name: name,
-                summary: entry?.description ?? (hasManual ? ManualPage.description(at: manualFile) : nil) ?? "",
+                id: id,
+                storageKey: key,
+                name: manifest?.name ?? key,
+                summary: manifest?.description ?? (hasManual ? ManualPage.description(at: manualFile) : nil) ?? "",
                 version: manifest?.version,
                 updateDescription: manifest?.updateDescription,
-                manual: hasManual ? .url(manualFile) : entry?.manual.flatMap(registry.resolve).map(WebContent.url)
+                manual: hasManual ? .url(manualFile) : listing?.package.manual
             )
             package.interface = manifest?.interface ?? .folder
             return package
+        }.sorted {
+            let order = $0.name.localizedStandardCompare($1.name)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
         }
         if installedPackages != packages { installedPackages = packages }
     }
 
     func install(_ listing: StoreListing) async {
         let package = listing.package
-        guard !isInstalling(package) else { return }
+        guard !isInstalling(package), state(of: package) != .running, processes[package.id] == nil else { return }
         guard let archive = registry.resolve(listing.entry.releaseArchive) else {
             errorMessage = "\(package.name) has no valid release-archive in \(LocalRegistry.indexName)."
             return
@@ -166,7 +160,7 @@ final class AppModel {
         installingIDs.insert(package.id)
         defer { installingIDs.remove(package.id) }
         do {
-            try await store.install(name: package.name, archive: archive)
+            try await store.install(id: package.id, archive: archive)
         } catch {
             errorMessage = "\(package.name) could not be installed. \(error.localizedDescription)"
         }
@@ -196,12 +190,13 @@ final class AppModel {
     }
 
     func uninstall(_ package: AgentPackage) {
+        guard !isInstalling(package) else { return }
         guard state(of: package) != .running, processes[package.id] == nil else {
             errorMessage = "Stop \(package.name) before removing it."
             return
         }
         do {
-            try store.remove(name: package.name)
+            try store.remove(key: package.storageKey)
         } catch {
             errorMessage = "\(package.name) could not be removed. \(error.localizedDescription)"
         }
@@ -229,6 +224,7 @@ final class AppModel {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         return query.isEmpty || package.name.localizedCaseInsensitiveContains(query)
             || package.summary.localizedCaseInsensitiveContains(query)
+            || package.id.localizedCaseInsensitiveContains(query)
     }
 
     // MARK: Run status
@@ -243,7 +239,7 @@ final class AppModel {
     }
 
     func revealPackage(_ package: AgentPackage) {
-        NSWorkspace.shared.activateFileViewerSelecting([store.workspace(of: package.name)])
+        NSWorkspace.shared.activateFileViewerSelecting([store.workspace(of: package.storageKey)])
     }
 
     func canOpenRunTerminal(_ package: AgentPackage) -> Bool {
@@ -263,8 +259,8 @@ final class AppModel {
             path: "Mini Agent Run \(UUID().uuidString).command",
             directoryHint: .notDirectory
         )
-        let packageFolder = store.workspace(of: package.name)
-        let log = store.runLog(of: package.name)
+        let packageFolder = store.workspace(of: package.storageKey)
+        let log = store.runLog(of: package.storageKey)
         let script = """
         #!/bin/sh
         /bin/rm -f \(Self.shellQuoted(launcher.path))
@@ -345,7 +341,7 @@ final class AppModel {
             }
         }
 
-        let log = store.runLog(of: package.name)
+        let log = store.runLog(of: package.storageKey)
         do {
             try await folderRun.prepareInput()
             guard isCurrent() else { return }

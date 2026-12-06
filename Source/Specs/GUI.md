@@ -26,12 +26,12 @@ Platform-independent concept of the Mini Agent GUI. Each platform implements it 
 # Tabs
 
 - Agents: installed packages
-    + Row: icon, name
+    + Row: icon, name, and package ID when installed packages share the same display name
     + Empty: hint to get packages from Stores
 - Stores: Registry packages
     + Sections: Local, luongnguyen1805.github.io/mini-agent
-    + Row: icon, name
-    + A package listed in both sections has a selectable row in each. The selected row determines the manual, version, and archive.
+    + Row: icon, name, and package ID when entries in the same section share the same display name
+    + Rows are identified by registry and package ID. The selected row determines the manual, version, and archive. Install and update state follows the package ID.
     + Registry unreadable: reason in that Registry's section
     + Empty Registry: message in that Registry's section
 - No search match: "No Results" placeholder

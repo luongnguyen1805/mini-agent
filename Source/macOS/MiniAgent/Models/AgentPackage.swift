@@ -1,9 +1,12 @@
 import Foundation
 
-/// An Agent Package: a "{package}.agent" workspace with ready-to-run workflows.
+/// An Agent Package: a "{id}.agent" workspace with ready-to-run workflows.
 /// Built from a Registry Index entry (Stores) or an installed folder in App DATA (Agents).
 struct AgentPackage: Identifiable, Hashable {
-    /// Registry Index name; the installed folder is "{name}.agent".
+    let id: String
+    /// On-disk directory stem. Older installs retain their original stem.
+    let storageKey: String
+    /// Display name from the manifest or registry.
     let name: String
     let summary: String
     /// Registry version (Stores), or the installed package.toml version (Agents; nil when unknown).
@@ -17,26 +20,26 @@ struct AgentPackage: Identifiable, Hashable {
     var tint: PackageTint
 
     init(
+        id: String,
+        storageKey: String? = nil,
         name: String,
         summary: String,
         version: PackageVersion?,
         updateDescription: String?,
         manual: WebContent?
     ) {
+        self.id = id
+        self.storageKey = storageKey ?? id
         self.name = name
         self.summary = summary
         self.version = version
         self.updateDescription = updateDescription
         self.manual = manual
-        tint = PackageTint.stable(for: name)
+        tint = PackageTint.stable(for: id)
     }
 
-    var id: String { name }
-
-    var folderName: String { "\(name).agent" }
-
-    /// Package workspace in App DATA: "~/Library/Application Support/Mini Agent/Packages/{package}.agent".
-    var workspace: URL { PackageStore.standard.workspace(of: name) }
+    /// Package workspace in App DATA: "~/Library/Application Support/Mini Agent/Packages/{id}.agent".
+    var workspace: URL { PackageStore.standard.workspace(of: storageKey) }
 
     /// Interaction and status page written by the package: "OUTPUT/workflow.html" of the workspace.
     var workflowPage: WebContent {
@@ -98,7 +101,7 @@ enum PackageInterface: Hashable {
     }
 }
 
-/// User folder of a Folder Interface package: "~/Documents/Mini Agent/{name}/".
+/// User folder of a Folder Interface package: "~/Documents/Mini Agent/{id}/".
 struct UserFolder {
     let root: URL
     let displayPath: String
@@ -106,8 +109,8 @@ struct UserFolder {
     init(package: AgentPackage) {
         root = FileManager.default.homeDirectoryForCurrentUser
             .appending(path: "Documents/Mini Agent", directoryHint: .isDirectory)
-            .appending(path: package.name, directoryHint: .isDirectory)
-        displayPath = "~/Documents/Mini Agent/\(package.name)"
+            .appending(path: package.storageKey, directoryHint: .isDirectory)
+        displayPath = "~/Documents/Mini Agent/\(package.storageKey)"
     }
 
     var input: URL { root.appending(path: "INPUT", directoryHint: .isDirectory) }

@@ -19,7 +19,7 @@ Platform-independent concept of how Mini Agent runs an Agent Package. Each platf
         + Remote: an HTTP or HTTPS index, such as one hosted on GitHub Pages
     + Index: see Registry Index
 - Package
-    + Folder "{package}.agent": workspace with ready-to-run workflows
+    + Folder "{id}.agent": workspace with ready-to-run workflows
     + Structure: Package structure (Specs.md)
     + Distributed as an archive of that folder
     + Declares its Interface and Workflows
@@ -49,6 +49,16 @@ Platform-independent concept of how Mini Agent runs an Agent Package. Each platf
     + Run state, step status
     + Produced Outputs
 
+# Package Identity
+
+- The package root's package.toml declares `name` (display name), `id` (stable, globally unique package identifier), and `description` (one-line summary).
+- IDs use reverse DNS with at least two dot-separated lowercase ASCII labels. Each label starts and ends with a letter or digit and can contain hyphens.
+- Packages with the same display name can coexist when their IDs differ. Keep an ID stable across releases and display-name changes.
+- A matching ID in two registries identifies the same package. Store rows are selected by registry and ID.
+- The App keys installs, updates, runs, drafts, logs, and user folders by ID.
+- The repository publisher uses the manifest ID for hosted releases and appends `.local` for local development builds. The `.local` suffix is reserved for this publisher mode. The published archive and index use the same effective ID.
+- Previously installed name-based packages without an ID keep their existing paths and can still run. To adopt an ID, install from an updated registry and transfer any desired user files. Legacy packages are not matched to updates by display name.
+
 # Package Version
 
 - Format: "{Major}.{Minor}", non-negative integers (e.g. "1.0", "2.13")
@@ -58,6 +68,9 @@ Platform-independent concept of how Mini Agent runs an Agent Package. Each platf
     + Installed version: read from the installed package's package.toml
 
 ```toml
+name = "Doc Translator"
+id = "wing.doc-translator"
+description = "Translate pdf, docx, xlsx and pptx files to English"
 version = "1.1"
 update-description = "Keep table layout in translated xlsx files"
 interface = "folder"
@@ -67,8 +80,8 @@ interface = "folder"
 
 - File "mini-agent.toml" at the Registry root
 - One `[[package]]` table per package
-    + name: package name (folder name without ".agent")
-    + description: one-line summary
+    + name, id, description: copied from the packaged manifest (required)
+    + Duplicate IDs within one index use the first entry
     + version: package version (required), from the package's package.toml
     + update-description (optional): from the package's package.toml
     + release-archive: package archive location
@@ -76,18 +89,19 @@ interface = "folder"
         + Remote Registry: URL
     + manual (optional): HTML page on how the package works, shown before install
         + Location: same rules as release-archive
-        + Published beside the archive from the package's Manual.html as "{slug}.html"; the archive keeps its own copy
+        + Published beside the archive from the package's Manual.html as "{id}.html"; the archive keeps its own copy
         + Self-contained: inline CSS, no scripts or external resources, light and dark appearance
 - Example
 
 ```toml
 [[package]]
 name = "Doc Translator"
+id = "wing.doc-translator"
 description = "Translate pdf, docx, xlsx and pptx files to English"
 version = "1.1"
 update-description = "Keep table layout in translated xlsx files"
-release-archive = "doc-translator.agent.zip"
-manual = "doc-translator.html"
+release-archive = "wing.doc-translator.agent.zip"
+manual = "wing.doc-translator.html"
 ```
 
 # Install
@@ -97,12 +111,13 @@ manual = "doc-translator.html"
     + Package files at the archive root: .claude/, claude.sh, codex.sh, AGENTS.md, Plan.md, ...
 - Steps
     1. Copy (Local Registry) or download (Remote Registry) the archive to App DATA: Downloads/
-    2. Extract into App DATA: Packages/{package}.agent/ ({package}: Registry Index name)
-    3. Delete the archive from Downloads/
-- Invalid archive (unknown format; no claude.sh, codex.sh, AGENTS.md or package.toml with a valid version at its root): install fails, nothing kept
+    2. Extract into a staging folder and validate the manifest against the Registry Index ID
+    3. Move the validated package into App DATA: Packages/{id}.agent/
+    4. Delete the staged download
+- Invalid archive (unknown format; no claude.sh, codex.sh, AGENTS.md or package.toml with valid metadata, a valid version, and an ID matching the Registry Index at its root): install fails, nothing kept
 - Reinstall: replaces the package folder
 - Update
-    + Available: Registry version newer than the installed version, or installed version unknown (no valid package.toml)
+    + Available for the same ID when the Registry version is newer or the installed version is unknown
     + Reinstall from the Registry archive
     + Not during an active run of the package
 - Remove: deletes the package folder and its run log
@@ -112,7 +127,7 @@ manual = "doc-translator.html"
 
 First Interface kind: the user exchanges files with the Package through a user folder.
 
-- User folder: "{User folder root}/{package}/" (root per platform, see Specs.md)
+- User folder: "{User folder root}/{id}/" (root per platform, see Specs.md)
     + INPUT/: files to process, put by the user
     + OUTPUT/: produced files, returned by App
 - Package workspace
@@ -159,7 +174,7 @@ The user types text for the Package; the Package receives it as a dated text fil
     + INPUT/{yyyy-MM-dd}.txt: the entered text, UTF-8; date of Start, local time
     + OUTPUT/, OUTPUT/workflow.html, OUTPUT/workflow.log: as in Folder Interface
 - Outputs: as in Folder Interface, optional (the Package may only act, e.g. send a mail)
-    + User folder: "{User folder root}/{package}/OUTPUT/", created only when there are Outputs
+    + User folder: "{User folder root}/{id}/OUTPUT/", created only when there are Outputs
 - Run steps (tracked by App)
     1. Prepare Input
         + Empty Package INPUT/ and OUTPUT/
@@ -182,7 +197,7 @@ The user types text for the Package; the Package receives it as a dated text fil
     + Codex: `codex exec` with the package workflow prompt; `codex.sh` is the terminal launcher
     + Started from a login shell, so the agent is found on the user's PATH
     + Own process group
-    + Output (stdout, stderr) saved to App DATA: Logs/{package}.log, replaced each run
+    + Output (stdout, stderr) saved to App DATA: Logs/{id}.log, replaced each run
 - Workspace trust: saved before each launch in the selected agent's user config (Codex config, Claude Code config)
     + Other settings unchanged
     + Save failure: the run reports the error

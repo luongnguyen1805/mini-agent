@@ -1,2 +1,5 @@
-version = "1.14"
+name = "Doc Translator"
+id = "wing.doc-translator"
+description = "Translate pdf, docx, xlsx and pptx files to English"
+version = "1.15"
 update-description = "Refinement"

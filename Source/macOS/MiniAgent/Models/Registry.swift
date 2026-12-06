@@ -15,19 +15,20 @@ enum RegistrySource: CaseIterable, Hashable {
 struct StoreListing: Identifiable, Hashable {
     struct ID: Hashable {
         let source: RegistrySource
-        let name: String
+        let packageID: String
     }
 
     let source: RegistrySource
     let entry: RegistryEntry
     let package: AgentPackage
 
-    var id: ID { ID(source: source, name: entry.name) }
+    var id: ID { ID(source: source, packageID: entry.id) }
 }
 
 /// One `[[package]]` entry of the Registry Index "mini-agent.toml".
 struct RegistryEntry: Hashable {
-    /// Package name: the installed folder name without ".agent".
+    let id: String
+    /// Display name.
     let name: String
     let description: String
     /// Version of the released package.
@@ -96,6 +97,7 @@ struct RemoteRegistry {
                 throw URLError(.badURL)
             }
             return RegistryEntry(
+                id: entry.id,
                 name: entry.name,
                 description: entry.description,
                 version: entry.version,
@@ -121,6 +123,7 @@ enum RegistryError: LocalizedError {
     case invalidLine(Int, String)
     case missingField(String, line: Int)
     case invalidName(String, line: Int)
+    case invalidID(String, line: Int)
     case invalidVersion(String, line: Int)
 
     var errorDescription: String? {
@@ -133,6 +136,8 @@ enum RegistryError: LocalizedError {
             "\(LocalRegistry.indexName), package at line \(line): missing \(field)."
         case .invalidName(let name, let line):
             "\(LocalRegistry.indexName), line \(line): invalid package name \"\(name)\"."
+        case .invalidID(let id, let line):
+            "\(LocalRegistry.indexName), line \(line): invalid package ID \"\(id)\"."
         case .invalidVersion(let version, let line):
             "\(LocalRegistry.indexName), package at line \(line): invalid version \"\(version)\" (expected {Major}.{Minor})."
         }
@@ -144,7 +149,7 @@ enum RegistryError: LocalizedError {
 enum RegistryIndex {
     static func parse(_ text: String) throws -> [RegistryEntry] {
         var entries: [RegistryEntry] = []
-        var names = Set<String>()
+        var ids = Set<String>()
         var fields: [String: String]?
         var entryLine = 0
 
@@ -152,6 +157,11 @@ enum RegistryIndex {
             guard let current = fields else { return }
             fields = nil
             guard let name = current["name"] else { throw RegistryError.missingField("name", line: entryLine) }
+            guard let id = current["id"] else { throw RegistryError.missingField("id", line: entryLine) }
+            guard isValidPackageID(id) else { throw RegistryError.invalidID(id, line: entryLine) }
+            guard let description = current["description"] else {
+                throw RegistryError.missingField("description", line: entryLine)
+            }
             guard let archive = current["release-archive"] else {
                 throw RegistryError.missingField("release-archive", line: entryLine)
             }
@@ -162,11 +172,12 @@ enum RegistryIndex {
             guard let version = PackageVersion(versionText) else {
                 throw RegistryError.invalidVersion(versionText, line: entryLine)
             }
-            // The first entry of a name wins.
-            guard names.insert(name).inserted else { return }
+            // The first entry for an ID wins.
+            guard ids.insert(id).inserted else { return }
             entries.append(RegistryEntry(
+                id: id,
                 name: name,
-                description: current["description"] ?? "",
+                description: description,
                 version: version,
                 updateDescription: current["update-description"].flatMap { $0.isEmpty ? nil : $0 },
                 releaseArchive: archive,
@@ -203,16 +214,16 @@ enum RegistryIndex {
     }
 
     private static let stringKeys: Set = [
-        "name", "description", "version", "update-description", "release-archive", "manual",
+        "name", "id", "description", "version", "update-description", "release-archive", "manual",
     ]
 
-    /// A package name becomes a folder name: no path separators, not hidden.
     static func isValidPackageName(_ name: String) -> Bool {
-        !name.trimmingCharacters(in: .whitespaces).isEmpty
-            && !name.contains("/")
-            && !name.contains(":")
-            && !name.contains("\0")
-            && !name.hasPrefix(".")
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && name.rangeOfCharacter(from: .controlCharacters) == nil
+    }
+
+    static func isValidPackageID(_ id: String) -> Bool {
+        id.wholeMatch(of: #/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+/#) != nil
     }
 
     /// Splits `key = value`; the value is nil when it is not a string.
@@ -312,16 +323,19 @@ struct PackageVersion: Comparable, Hashable, CustomStringConvertible {
     var description: String { "\(major).\(minor)" }
 }
 
-/// "package.toml" at the package root: `version` and `update-description`.
+/// Top-level fields from "package.toml" at the package root.
 struct PackageManifest: Hashable {
     static let fileName = "package.toml"
 
-    let version: PackageVersion
+    let id: String?
+    let name: String?
+    let description: String?
+    let version: PackageVersion?
     let updateDescription: String?
     /// `interface` value; Folder when missing.
     let interface: PackageInterface
 
-    /// nil when the file is missing, unreadable, or has no valid version.
+    /// Missing or invalid fields remain nil so older installs can still be displayed.
     init?(packageFolder: URL) {
         let file = packageFolder.appending(path: Self.fileName, directoryHint: .notDirectory)
         guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
@@ -334,8 +348,10 @@ struct PackageManifest: Hashable {
             guard let pair = try? RegistryIndex.keyValue(line, lineNumber: offset + 1), let value = pair.1 else { continue }
             fields[pair.0] = value
         }
-        guard let version = fields["version"].flatMap(PackageVersion.init) else { return nil }
-        self.version = version
+        id = fields["id"].flatMap { RegistryIndex.isValidPackageID($0) ? $0 : nil }
+        name = fields["name"].flatMap { RegistryIndex.isValidPackageName($0) ? $0 : nil }
+        description = fields["description"]
+        version = fields["version"].flatMap(PackageVersion.init)
         updateDescription = fields["update-description"].flatMap { $0.isEmpty ? nil : $0 }
         interface = PackageInterface(manifestValue: fields["interface"].flatMap { $0.isEmpty ? nil : $0 })
     }

@@ -23,7 +23,7 @@ bash "$PWD/Source/macOS/install.sh" --open
 - [Packages](Packages) contains example workflows and shared launchers. The [Doc Translator plan](<Packages/Doc Translator/Plan.md>) defines what the runner does.
 - [Source/Specs](Source/Specs) defines package structure, Registry behavior, and the app interface.
 
-The app reads available packages from `~/Documents/Mini Agent Registry/mini-agent.toml`. The local publish command adds Doc Translator to that index and publishes its archive alongside it.
+The app reads available packages from `~/Documents/Mini Agent Registry/mini-agent.toml`. The local publish command adds Doc Translator as `wing.doc-translator.local` and publishes its archive alongside the index. The hosted release uses `wing.doc-translator`, so both can be installed together. Republish older local entries to add their IDs.
 
 ## Publish to the hosted Registry
 

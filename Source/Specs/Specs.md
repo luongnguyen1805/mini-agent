@@ -1,3 +1,4 @@
+# Specification
 
 # Main
 
@@ -5,7 +6,7 @@
 - Manages and runs Agent Packages, so the user gets the expected output seamlessly
     + "The Agent just works"
     + No prompt, skill or MCP knowledge needed
-- Agent Package: folder "{package}.agent", a workspace with ready-to-run workflows
+- Agent Package: folder "{id}.agent", a workspace with ready-to-run workflows
 - Lists available packages from a Registry (e.g. a GitHub repository)
     + User installs a package into App DATA
 - Runs the package and returns its output to the user
@@ -19,7 +20,7 @@
     AGENTS.md
     claude.sh
     codex.sh
-    package.toml (version, update-description, interface; see Model.md Package Version, Interface)
+    package.toml (name, id, description, version, update-description, interface; see Model.md)
     Manual.html (optional: how the package works, for the user)
 
 # macOS App
@@ -30,10 +31,10 @@
     Downloads/
     Logs/
     Packages/
-        {package}.agent/
+        {id}.agent/
 
 - User folder root: "~/Documents/Mini Agent"
-    {package}/
+    {id}/
         INPUT/
         OUTPUT/
 

@@ -12,7 +12,10 @@ struct SidebarView: View {
             case .agents:
                 let packages = model.filtered(model.installedPackages)
                 List(packages, selection: $model.selectedAgentID) { package in
-                    SidebarRow(package: package)
+                    SidebarRow(
+                        package: package,
+                        showsID: model.installedPackages.contains { $0.id != package.id && $0.name == package.name }
+                    )
                 }
                 .overlay {
                     if model.installedPackages.isEmpty {
@@ -32,7 +35,10 @@ struct SidebarView: View {
                         let matches = listings.filter { model.matchesSearch($0.package) }
                         Section {
                             ForEach(matches) { listing in
-                                SidebarRow(package: listing.package)
+                                SidebarRow(
+                                    package: listing.package,
+                                    showsID: listings.contains { $0.id != listing.id && $0.package.name == listing.package.name }
+                                )
                                     .tag(listing.id)
                             }
                             if let error = model.registryErrors[source] {
@@ -75,13 +81,22 @@ struct SidebarView: View {
 
 struct SidebarRow: View {
     let package: AgentPackage
+    let showsID: Bool
 
     var body: some View {
         HStack(spacing: 10) {
             PackageIcon(package: package, size: 32)
 
-            Text(package.name)
-                .lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(package.name)
+                    .lineLimit(1)
+                if showsID {
+                    Text(package.storageKey)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
         }
         .padding(.vertical, 2)
     }

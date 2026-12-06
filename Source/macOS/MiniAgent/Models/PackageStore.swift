@@ -16,18 +16,18 @@ struct PackageStore {
     var downloadsFolder: URL { root.appending(path: "Downloads", directoryHint: .isDirectory) }
     var logsFolder: URL { root.appending(path: "Logs", directoryHint: .isDirectory) }
 
-    /// Output of the latest run of a package: "Logs/{package}.log".
-    func runLog(of name: String) -> URL {
-        logsFolder.appending(path: "\(name).log", directoryHint: .notDirectory)
+    /// Output of the latest run of a package: "Logs/{id}.log".
+    func runLog(of key: String) -> URL {
+        logsFolder.appending(path: "\(key).log", directoryHint: .notDirectory)
     }
 
-    /// Installed package workspace: "Packages/{package}.agent".
-    func workspace(of name: String) -> URL {
-        packagesFolder.appending(path: "\(name).agent", directoryHint: .isDirectory)
+    /// Installed package workspace: "Packages/{id}.agent".
+    func workspace(of key: String) -> URL {
+        packagesFolder.appending(path: "\(key).agent", directoryHint: .isDirectory)
     }
 
-    /// Names of installed packages: folders "{package}.agent" in Packages/, sorted.
-    func installedNames() -> [String] {
+    /// Storage keys of installed packages: folders "{id}.agent" in Packages/, sorted.
+    func installedKeys() -> [String] {
         let urls = (try? FileManager.default.contentsOfDirectory(
             at: packagesFolder,
             includingPropertiesForKeys: [.isDirectoryKey],
@@ -41,9 +41,9 @@ struct PackageStore {
     }
 
     /// Copies (file) or downloads (http/https) the archive to Downloads/, extracts it into
-    /// Packages/{name}.agent and deletes the archive. A previous install of the package is replaced.
+    /// Packages/{id}.agent and deletes the archive. A previous install of the package is replaced.
     /// Nothing is kept when any step fails.
-    func install(name: String, archive: URL) async throws {
+    func install(id: String, archive: URL) async throws {
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: downloadsFolder, withIntermediateDirectories: true)
         try fileManager.createDirectory(at: packagesFolder, withIntermediateDirectories: true)
@@ -74,7 +74,12 @@ struct PackageStore {
             !fileManager.fileExists(atPath: extracted.appending(path: $0, directoryHint: .notDirectory).path)
         }
         guard missing.isEmpty else { throw PackageStoreError.invalidArchive(missing) }
-        guard PackageManifest(packageFolder: extracted) != nil else { throw PackageStoreError.invalidVersion }
+        let manifest = PackageManifest(packageFolder: extracted)
+        guard manifest?.id == id else { throw PackageStoreError.invalidID(id) }
+        guard manifest?.name != nil, manifest?.description != nil else {
+            throw PackageStoreError.invalidMetadata
+        }
+        guard manifest?.version != nil else { throw PackageStoreError.invalidVersion }
         for runner in ["claude.sh", "codex.sh"] {
             try fileManager.setAttributes(
                 [.posixPermissions: 0o755],
@@ -83,10 +88,13 @@ struct PackageStore {
         }
 
         // Swap in the new folder; restore the previous install if the move fails.
-        let destination = workspace(of: name)
+        let destination = workspace(of: id)
         let previous = staging.appending(path: "previous", directoryHint: .isDirectory)
         let hadPrevious = fileManager.fileExists(atPath: destination.path)
         if hadPrevious {
+            guard PackageManifest(packageFolder: destination)?.id == id else {
+                throw PackageStoreError.occupiedWorkspace(id)
+            }
             try fileManager.moveItem(at: destination, to: previous)
         }
         do {
@@ -100,9 +108,9 @@ struct PackageStore {
     }
 
     /// Deletes the installed package folder and its run log. User folders are kept.
-    func remove(name: String) throws {
-        try? FileManager.default.removeItem(at: runLog(of: name))
-        let folder = workspace(of: name)
+    func remove(key: String) throws {
+        try? FileManager.default.removeItem(at: runLog(of: key))
+        let folder = workspace(of: key)
         guard FileManager.default.fileExists(atPath: folder.path) else { return }
         try FileManager.default.removeItem(at: folder)
     }
@@ -168,6 +176,9 @@ enum PackageStoreError: LocalizedError {
     case downloadFailed(Int)
     case extractFailed(String)
     case invalidArchive([String])
+    case occupiedWorkspace(String)
+    case invalidID(String)
+    case invalidMetadata
     case invalidVersion
 
     var errorDescription: String? {
@@ -182,6 +193,12 @@ enum PackageStoreError: LocalizedError {
             output.isEmpty ? "The package archive could not be extracted." : "The package archive could not be extracted: \(output)"
         case .invalidArchive(let missing):
             "The package archive has no \(missing.joined(separator: ", ")) at its root."
+        case .occupiedWorkspace(let id):
+            "An existing installation occupies the workspace for \(id). Remove it before installing this package."
+        case .invalidID(let expected):
+            "The package archive's \(PackageManifest.fileName) must declare the registry ID \"\(expected)\"."
+        case .invalidMetadata:
+            "The package archive's \(PackageManifest.fileName) must declare a name and description."
         case .invalidVersion:
             "The package archive's \(PackageManifest.fileName) has no valid version ({Major}.{Minor})."
         }

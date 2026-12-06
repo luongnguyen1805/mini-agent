@@ -1,7 +1,8 @@
 [[package]]
 name = "Doc Translator"
+id = "wing.doc-translator"
 description = "Translate pdf, docx, xlsx and pptx files to English"
-version = "1.14"
+version = "1.15"
 update-description = "Refinement"
-release-archive = "doc-translator.agent.zip"
-manual = "doc-translator.html"
+release-archive = "wing.doc-translator.agent.zip"
+manual = "wing.doc-translator.html"

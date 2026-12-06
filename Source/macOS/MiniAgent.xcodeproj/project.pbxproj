@@ -275,7 +275,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.14;
+				MARKETING_VERSION = 1.15;
 				PRODUCT_BUNDLE_IDENTIFIER = com.wing.MiniAgent;
 				PRODUCT_MODULE_NAME = MiniAgent;
 				PRODUCT_NAME = "Mini Agent";
@@ -304,7 +304,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.14;
+				MARKETING_VERSION = 1.15;
 				PRODUCT_BUNDLE_IDENTIFIER = com.wing.MiniAgent;
 				PRODUCT_MODULE_NAME = MiniAgent;
 				PRODUCT_NAME = "Mini Agent";
